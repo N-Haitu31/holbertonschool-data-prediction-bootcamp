@@ -81,3 +81,18 @@ Le chemin affiché doit contenir `.venv`.
 ├── requirements.txt
 └── README.md
 ```
+
+## Chargement dans MongoDB
+
+1. Démarrer MongoDB (Docker doit être lancé) :
+
+   ```bash
+   docker compose up -d
+   docker compose ps
+   ```
+
+2. Installer les dépendances (dans `.venv` activé) : `pip install -r requirements.txt`.
+3. Exécuter la section « 8. Chargement MongoDB » du notebook : la base `retro_games` et la collection `clean_games` sont créées au premier chargement. Relancer la cellule d'insertion ne crée pas de doublons.
+4. Pour visualiser les données, ouvrir MongoDB Compass et se connecter à `mongodb://localhost:27017`.
+
+Pour arrêter MongoDB, lancer `docker compose down` : le conteneur est supprimé, mais les données sont conservées dans le volume `mongodb_data`.
