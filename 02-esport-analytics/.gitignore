@@ -1,0 +1,10 @@
+# Environnement virtuel
+.venv/
+
+# Caches Python et Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Fichiers système
+.DS_Store
