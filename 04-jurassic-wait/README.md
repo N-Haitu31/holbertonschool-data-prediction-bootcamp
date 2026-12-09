@@ -1,7 +1,7 @@
 # Jurassic Wait – Predictive Analytics & Fullstack Deployment
 
 ## Objectif
-Estimer les temps d'attente de trois attractions fictives (T-Rex Escape, Raptor River, Jurassic Safari) à partir d'archives de relevés, puis intégrer le modèle dans une application web. Cette première étape prépare l'architecture, Git et l'infrastructure.
+Estimer les temps d'attente de trois attractions fictives (T-Rex Escape, Raptor River, Jurassic Safari) à partir d'archives de relevés, puis intégrer le modèle dans une application web. Le projet comprend un pipeline de données et de modèle (notebook), une API FastAPI qui sert les prédictions, puis une interface et un déploiement Docker.
 
 ## Prérequis
 - Python 3.11 ou 3.12
@@ -11,7 +11,7 @@ Estimer les temps d'attente de trois attractions fictives (T-Rex Escape, Raptor 
 
 ## Structure
 - `model_pipeline/` : données brutes, notebook et dépendances Python du pipeline
-- `backend/` : API (à venir)
+- `backend/` : API FastAPI de prédiction, qui charge le modèle exporté (`assets/jurassic_model.joblib`) et expose `GET /health` et `POST /predict`
 - `frontend/` : interface (à venir)
 - `docker-compose.yml` : services Docker (MongoDB pour l'instant)
 - `.env.example` : variables d'environnement attendues, sans valeur secrète
@@ -61,6 +61,57 @@ Depuis le dossier `04-jurassic-wait` :
 
 MongoDB n'est publié que sur `127.0.0.1:27017` et ses données sont conservées dans le volume `mongo_data`. `docker compose down` arrête les services en gardant les données, `docker compose down -v` supprime aussi le volume. Si le port 27017 est déjà utilisé par un autre conteneur MongoDB, arrêter ce conteneur avant de démarrer celui du projet.
 
+## Lancer l'API
+
+L'API charge au démarrage le modèle exporté par le notebook (`backend/assets/jurassic_model.joblib`). Elle ne réentraîne rien et ne dépend pas de MongoDB à cette étape.
+
+**Contrainte de version :** le fichier `.joblib` a été produit avec scikit-learn 1.9.1 et exige cette même version à la lecture ; elle est donc épinglée dans `backend/requirements.txt`.
+
+### 1. Créer l'environnement virtuel dans `backend/`
+
+```bash
+cd 04-jurassic-wait/backend        # depuis la racine du dépôt cloné
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+### 2. Installer les dépendances
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+### 3. Démarrer le serveur depuis `backend/`
+
+```bash
+python -m uvicorn main:app --reload
+```
+
+### 4. Ouvrir la documentation et tester
+
+La documentation interactive est disponible sur http://127.0.0.1:8000/docs. Depuis un autre terminal :
+
+```bash
+curl -s http://127.0.0.1:8000/health
+curl -s -X POST http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"day_of_week":"Saturday","hour":14,"weather":"Sunny","is_school_holiday":1}'
+```
+
+Le contrat d'entrée de `POST /predict` n'accepte que quatre champs : `day_of_week` (`Monday` à `Sunday`), `hour` (entier de 9 à 20), `weather` (`Sunny`, `Cloudy`, `Rainy` ou `Storm`) et `is_school_holiday` (0 ou 1). Toute requête hors contrat reçoit une réponse HTTP 422. La réponse contient trois estimations en minutes (une par attraction), le nom et la version du modèle ; ce sont des estimations, pas des temps d'attente garantis. Si le modèle ne peut pas être chargé, `GET /health` et `POST /predict` répondent 503.
+
+## Lancer les tests
+
+Depuis `backend/`, avec l'environnement virtuel activé :
+
+```bash
+python -m pytest -v
+```
+
+Les tests HTTP (`pytest` et `TestClient`) utilisent le vrai fichier `.joblib` et couvrent `/health`, une requête valide et plusieurs entrées invalides. Un avertissement de dépréciation lié à `httpx` peut s'afficher ; il n'a pas d'effet sur les résultats.
+
 ## Ouvrir le notebook
 Ouvrir `model_pipeline/notebook_pipeline.ipynb` dans VS Code, sélectionner le noyau Python de `model_pipeline/.venv`, puis exécuter les cellules : les versions installées s'affichent et la connexion à MongoDB est testée.
 
@@ -74,4 +125,4 @@ Ouvrir `model_pipeline/notebook_pipeline.ipynb` dans VS Code, sélectionner le n
 Les trois CSV de `model_pipeline/data/raw/` et `model_pipeline/data/dictionnaire_donnees.md` sont fournis et ne doivent pas être modifiés. Le parc et les observations sont entièrement fictifs.
 
 ## Limites
-Les estimations du futur modèle ne garantiront pas les temps d'attente réels : le parc et les observations sont fictifs.
+Les estimations du modèle ne garantissent pas les temps d'attente réels : le parc et les observations sont fictifs.
