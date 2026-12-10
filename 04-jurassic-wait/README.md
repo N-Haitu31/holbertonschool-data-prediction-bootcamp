@@ -5,6 +5,7 @@ Estimer les temps d'attente de trois attractions fictives (T-Rex Escape, Raptor 
 
 ## Prérequis
 - Python 3.11 ou 3.12
+- Node.js 20.19 ou plus récent (ou 22.12+) et npm, pour le frontend
 - Docker et Docker Compose v2
 - Git
 - VS Code avec les extensions Python et Jupyter
@@ -12,7 +13,7 @@ Estimer les temps d'attente de trois attractions fictives (T-Rex Escape, Raptor 
 ## Structure
 - `model_pipeline/` : données brutes, notebook et dépendances Python du pipeline
 - `backend/` : API FastAPI de prédiction, qui charge le modèle exporté (`assets/jurassic_model.joblib`), expose `GET /health` et `POST /predict` et journalise les prédictions
-- `frontend/` : interface (à venir)
+- `frontend/` : interface web React, Vite et Tailwind CSS, qui interroge l'API
 - `docker-compose.yml` : services Docker (MongoDB pour l'instant)
 - `.env.example` : variables d'environnement attendues, sans valeur secrète
 
@@ -51,7 +52,7 @@ Depuis le dossier `04-jurassic-wait`, copier le modèle de configuration :
 
     cp .env.example .env
 
-Le fichier `.env` n'est pas versionné. `MONGO_URI` indique l'adresse de MongoDB et `MONGO_DB` le nom de la base.
+Le fichier `.env` n'est pas versionné. `MONGO_URI` indique l'adresse de MongoDB, `MONGO_DB` le nom de la base et `CORS_ORIGINS` les adresses du frontend autorisées à appeler l'API. Le frontend a son propre fichier de configuration (voir « Lancer le frontend »).
 
 ## Démarrer MongoDB
 Depuis le dossier `04-jurassic-wait` :
@@ -135,6 +136,68 @@ docker compose exec mongo mongosh jurassic_park --eval "db.prediction_logs.find(
 
 - **Traçabilité** : retrouver ce qui a été prédit, quand, pour quelles conditions et avec quelle version du modèle ; suivre le volume de demandes et les conditions les plus consultées.
 - **Pas de mesure de précision** : le journal contient des estimations, pas les temps d'attente réellement observés ensuite. Il ne permet donc pas de calculer une MAE de production.
+
+## Lancer le frontend
+
+L'interface permet à un visiteur de choisir un jour, une heure (de 9 h à 20 h), la météo et les vacances scolaires, puis de comparer les temps d'attente estimés des trois attractions. Elle appelle uniquement l'API : elle n'accède pas à MongoDB et ne calcule aucune prédiction.
+
+### 1. Démarrer la base et l'API
+
+Dans un premier terminal, depuis `04-jurassic-wait` :
+
+```bash
+docker compose up -d
+```
+
+Dans un deuxième terminal, depuis `04-jurassic-wait/backend`, avec l'environnement virtuel activé :
+
+```bash
+python -m uvicorn main:app --reload
+```
+
+### 2. Installer et démarrer le frontend
+
+Dans un troisième terminal, depuis `04-jurassic-wait/frontend` :
+
+```bash
+cp .env.example .env
+npm ci
+npm run dev
+```
+
+Ouvrir http://localhost:5173. Choisir les conditions, puis cliquer sur « Estimer les temps d'attente ».
+
+### Configuration
+
+| Variable | Fichier | Rôle |
+|---|---|---|
+| `VITE_API_URL` | `frontend/.env` | adresse de l'API vue par le navigateur (`http://localhost:8000` en local) |
+| `CORS_ORIGINS` | `04-jurassic-wait/.env` | adresses du frontend acceptées par l'API, séparées par des virgules |
+
+Les variables `VITE_*` sont intégrées au code envoyé au navigateur : elles sont publiques et ne doivent contenir aucun secret. `VITE_API_URL` ne peut pas être un nom de service Docker, que le navigateur ne connaît pas. Après une modification d'un fichier `.env`, redémarrer le serveur concerné.
+
+Par défaut, l'API autorise `http://localhost:5173`, `http://127.0.0.1:5173` et `http://localhost:4173`, jamais toutes les origines.
+
+### Comportement de l'interface
+
+| Situation | Affichage |
+|---|---|
+| Avant la première demande | invitation à choisir les conditions |
+| Demande en cours | « Calcul des estimations… », formulaire et bouton désactivés |
+| Succès | une carte par attraction, durée arrondie en minutes |
+| Requête refusée (422) | message invitant à vérifier le formulaire, bouton « Réessayer » |
+| API ou base indisponible, ou pas de réponse après 8 secondes | message « Le service est momentanément indisponible », bouton « Réessayer » |
+
+Les anciennes estimations sont effacées à chaque nouvelle demande.
+
+### Build de production
+
+```bash
+npm run build
+npm run preview
+```
+
+La version construite est servie sur http://localhost:4173.
 
 ## Lancer les tests
 

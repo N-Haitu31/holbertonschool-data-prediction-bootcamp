@@ -202,3 +202,23 @@ def test_mongodb_non_configure_renvoie_503(client, monkeypatch):
     reponse = client.post("/predict", json=REQUETE_VALIDE)
     assert reponse.status_code == 503
     assert "predictions" not in reponse.json()
+
+# --- CORS ------------------------------------------------------------------
+
+def entetes_preflight(origine):
+    # Requête que le navigateur envoie avant un POST JSON venant d'une autre origine
+    return {
+        "Origin": origine,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+    }
+
+def test_cors_autorise_l_origine_du_frontend(client):
+    reponse = client.options("/predict", headers=entetes_preflight("http://localhost:5173"))
+    assert reponse.status_code == 200
+    assert reponse.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_cors_refuse_une_origine_inconnue(client):
+    reponse = client.options("/predict", headers=entetes_preflight("http://site-inconnu.example"))
+    assert "access-control-allow-origin" not in reponse.headers
