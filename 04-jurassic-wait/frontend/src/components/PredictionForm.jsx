@@ -1,8 +1,22 @@
 import { useState } from "react";
 import { DAYS, HOURS, WEATHERS } from "../constants";
+import { Icon } from "./Artwork";
 
 const fieldClass =
-  "mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-stone-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200 disabled:bg-stone-100";
+  "w-full rounded-xl bg-white px-3 py-2.5 text-[#10201E] focus:outline-none focus:ring-4 focus:ring-[#FFD23F] disabled:bg-stone-200 sm:flex-1";
+
+// Une ligne du formulaire : icône + libellé à gauche, champ à droite
+function Row({ icon, label, htmlFor, children }) {
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+      <label htmlFor={htmlFor} className="flex items-center gap-3 font-semibold text-[#EFFFFA] sm:w-56">
+        <Icon name={icon} />
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
 
 export default function PredictionForm({ onSubmit, loading }) {
   const [dayOfWeek, setDayOfWeek] = useState("Saturday");
@@ -23,56 +37,55 @@ export default function PredictionForm({ onSubmit, loading }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200 sm:p-6">
-      <fieldset disabled={loading} className="grid min-w-0 gap-4 border-0 p-0 sm:grid-cols-2">
-        <div>
-          <label htmlFor="day" className="text-sm font-medium text-stone-700">Jour de la semaine</label>
+    <form onSubmit={handleSubmit}>
+      <fieldset disabled={loading} className="min-w-0 space-y-3 rounded-2xl border border-[#4DB8A8] p-4 sm:p-5">
+        <Row icon="day" label="Jour" htmlFor="day">
           <select id="day" className={fieldClass} value={dayOfWeek} onChange={(e) => setDayOfWeek(e.target.value)}>
             {DAYS.map((d) => (
               <option key={d.value} value={d.value}>{d.label}</option>
             ))}
           </select>
-        </div>
+        </Row>
 
-        <div>
-          <label htmlFor="hour" className="text-sm font-medium text-stone-700">Heure de visite</label>
+        <Row icon="hour" label="Heure" htmlFor="hour">
           <select id="hour" className={fieldClass} value={hour} onChange={(e) => setHour(e.target.value)}>
             {HOURS.map((h) => (
               <option key={h} value={h}>{h} h</option>
             ))}
           </select>
-        </div>
+        </Row>
 
-        <div>
-          <label htmlFor="weather" className="text-sm font-medium text-stone-700">Météo</label>
+        <Row icon="weather" label="Météo" htmlFor="weather">
           <select id="weather" className={fieldClass} value={weather} onChange={(e) => setWeather(e.target.value)}>
             {WEATHERS.map((w) => (
               <option key={w.value} value={w.value}>{w.label}</option>
             ))}
           </select>
-        </div>
+        </Row>
 
-        <div className="flex items-end">
-          <label htmlFor="holiday" className="flex items-center gap-3 rounded-lg border border-stone-300 px-3 py-2 text-stone-700">
+        <Row icon="holiday" label="Vacances scolaires" htmlFor="holiday">
+          <div className="flex items-center gap-3 sm:flex-1">
             <input
               id="holiday"
               type="checkbox"
-              className="h-5 w-5 accent-emerald-700"
+              className="h-7 w-7 accent-[#FFD23F]"
               checked={schoolHoliday}
               onChange={(e) => setSchoolHoliday(e.target.checked)}
             />
-            Vacances scolaires
-          </label>
-        </div>
+            <span aria-hidden="true">{schoolHoliday ? "Oui" : "Non"}</span>
+          </div>
+        </Row>
       </fieldset>
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="mt-6 w-full rounded-lg bg-emerald-700 px-5 py-3 font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-400 sm:w-auto"
-      >
-        {loading ? "Calcul des estimations…" : "Estimer les temps d'attente"}
-      </button>
+      <div className="mt-5 text-center">
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full rounded-2xl bg-[#FFD23F] px-9 py-4 text-lg font-bold text-[#2A1A00] shadow-[0_6px_0_#B7860B,0_0_28px_#FFD23F99] motion-safe:transition motion-safe:hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:bg-stone-400 disabled:shadow-none sm:w-auto"
+        >
+          {loading ? "Calcul des estimations…" : "Estimer les temps d'attente"}
+        </button>
+      </div>
     </form>
   );
 }

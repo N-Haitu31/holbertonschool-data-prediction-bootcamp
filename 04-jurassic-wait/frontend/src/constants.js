@@ -34,3 +34,17 @@ export const ATTRACTIONS = {
     description: "Un safari au cœur du parc, à la rencontre des géants.",
   },
 };
+
+// Habillage uniquement : couleur du cadre de chaque attraction
+export const ATTRACTION_COLORS = {
+  t_rex_escape: "#FF6B5E",
+  raptor_river: "#4FD2FF",
+  jurassic_safari: "#6BE88A",
+};
+
+// Libellé affiché selon la durée estimée (choix d'affichage, pas une donnée du modèle)
+export function waitLevel(minutes) {
+  if (minutes < 40) return { label: "Attente courte", color: "#6BE88A" };
+  if (minutes < 70) return { label: "Attente moyenne", color: "#FFD23F" };
+  return { label: "Attente longue", color: "#FF8A7E" };
+}
