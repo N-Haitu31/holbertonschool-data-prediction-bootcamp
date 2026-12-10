@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
+from fastapi.middleware.cors import CORSMiddleware
 
 # Charge ../.env s'il existe (usage local) ; sans effet si la variable est déjà définie (Docker)
 load_dotenv(Path(__file__).parent.parent / ".env")
@@ -26,6 +27,16 @@ CLES_ARTEFACT = {"pipeline", "feature_columns", "model_name", "model_version"}
 # Base et collection du journal, distincte de historical_waits
 NOM_BASE = os.getenv("MONGO_DB", "jurassic_park")
 NOM_COLLECTION_LOGS = "prediction_logs"
+
+# Origines du frontend autorisées à appeler l'API (jamais "*") ; configurable par CORS_ORIGINS
+ORIGINES_CORS = [
+    origine.strip()
+    for origine in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173",
+    ).split(",")
+    if origine.strip()
+]
 
 # Les erreurs détaillées vont dans les logs, jamais dans la réponse au client
 logger = logging.getLogger("jurassic_wait")
@@ -76,6 +87,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Le navigateur n'accepte les réponses de l'API que pour ces origines
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ORIGINES_CORS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 # Contrat d'entrée : FastAPI renvoie 422 avant d'appeler la fonction si la requête n'est pas conforme
 class PredictionRequest(BaseModel):
