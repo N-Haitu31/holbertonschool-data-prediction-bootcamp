@@ -11,7 +11,7 @@ Estimer les temps d'attente de trois attractions fictives (T-Rex Escape, Raptor 
 
 ## Structure
 - `model_pipeline/` : données brutes, notebook et dépendances Python du pipeline
-- `backend/` : API FastAPI de prédiction, qui charge le modèle exporté (`assets/jurassic_model.joblib`) et expose `GET /health` et `POST /predict`
+- `backend/` : API FastAPI de prédiction, qui charge le modèle exporté (`assets/jurassic_model.joblib`), expose `GET /health` et `POST /predict` et journalise les prédictions
 - `frontend/` : interface (à venir)
 - `docker-compose.yml` : services Docker (MongoDB pour l'instant)
 - `.env.example` : variables d'environnement attendues, sans valeur secrète
@@ -63,7 +63,7 @@ MongoDB n'est publié que sur `127.0.0.1:27017` et ses données sont conservées
 
 ## Lancer l'API
 
-L'API charge au démarrage le modèle exporté par le notebook (`backend/assets/jurassic_model.joblib`). Elle ne réentraîne rien et ne dépend pas de MongoDB à cette étape.
+L'API charge au démarrage le modèle exporté par le notebook (`backend/assets/jurassic_model.joblib`). Elle ne réentraîne rien. Chaque prédiction réussie est journalisée dans MongoDB : démarrer la base avant d'appeler `POST /predict` (voir « Démarrer MongoDB »).
 
 **Contrainte de version :** le fichier `.joblib` a été produit avec scikit-learn 1.9.1 et exige cette même version à la lecture ; elle est donc épinglée dans `backend/requirements.txt`.
 
@@ -102,6 +102,40 @@ curl -s -X POST http://127.0.0.1:8000/predict \
 
 Le contrat d'entrée de `POST /predict` n'accepte que quatre champs : `day_of_week` (`Monday` à `Sunday`), `hour` (entier de 9 à 20), `weather` (`Sunny`, `Cloudy`, `Rainy` ou `Storm`) et `is_school_holiday` (0 ou 1). Toute requête hors contrat reçoit une réponse HTTP 422. La réponse contient trois estimations en minutes (une par attraction), le nom et la version du modèle ; ce sont des estimations, pas des temps d'attente garantis. Si le modèle ne peut pas être chargé, `GET /health` et `POST /predict` répondent 503.
 
+## Journal des prédictions
+
+Chaque appel à `POST /predict` qui réussit crée **un document** dans la collection `jurassic_park.prediction_logs`, distincte des archives `historical_waits` :
+
+| Champ | Contenu |
+|---|---|
+| `input` | les quatre conditions reçues |
+| `predictions` | les trois estimations, identiques à la réponse HTTP |
+| `model_name`, `model_version` | le modèle utilisé |
+| `timestamp_utc` | date de la prédiction, au format Date BSON en UTC |
+
+Aucune identité, adresse IP, géolocalisation ni en-tête de requête n'est enregistré. Une requête rejetée en 422 n'est pas journalisée.
+
+### Configuration
+
+L'API lit `MONGO_URI` et `MONGO_DB` dans l'environnement, ou dans le fichier `04-jurassic-wait/.env` en local. Une variable déjà définie dans l'environnement est prioritaire. En local, l'adresse est `mongodb://localhost:27017` ; sur le réseau Docker Compose, ce sera `mongodb://mongo:27017` (le nom du service).
+
+### En cas de panne de MongoDB
+
+Si l'écriture du journal échoue (base arrêtée ou injoignable, `MONGO_URI` absente), `POST /predict` répond **503** avec un message invitant à réessayer, et ne renvoie aucune prédiction. L'attente est limitée à environ 2 secondes. Le détail technique reste dans les logs du serveur ; la réponse n'expose ni l'adresse de connexion ni les identifiants. `GET /health` indique uniquement la disponibilité du modèle : il peut répondre `ok` alors que MongoDB est arrêté.
+
+### Consulter le journal
+
+Avec MongoDB Compass (connexion `mongodb://localhost:27017`), ou depuis `04-jurassic-wait` :
+
+```bash
+docker compose exec mongo mongosh jurassic_park --eval "db.prediction_logs.find().sort({timestamp_utc: -1}).limit(3)"
+```
+
+### Ce que le journal permet, et ne permet pas
+
+- **Traçabilité** : retrouver ce qui a été prédit, quand, pour quelles conditions et avec quelle version du modèle ; suivre le volume de demandes et les conditions les plus consultées.
+- **Pas de mesure de précision** : le journal contient des estimations, pas les temps d'attente réellement observés ensuite. Il ne permet donc pas de calculer une MAE de production.
+
 ## Lancer les tests
 
 Depuis `backend/`, avec l'environnement virtuel activé :
@@ -110,7 +144,7 @@ Depuis `backend/`, avec l'environnement virtuel activé :
 python -m pytest -v
 ```
 
-Les tests HTTP (`pytest` et `TestClient`) utilisent le vrai fichier `.joblib` et couvrent `/health`, une requête valide et plusieurs entrées invalides. Un avertissement de dépréciation lié à `httpx` peut s'afficher ; il n'a pas d'effet sur les résultats.
+Les tests HTTP (`pytest` et `TestClient`) utilisent le vrai fichier `.joblib` et couvrent `/health`, une requête valide, plusieurs entrées invalides, la journalisation et l'indisponibilité de MongoDB. La base y est simulée : MongoDB n'a pas besoin d'être démarré et rien n'est écrit dans le vrai journal. Un avertissement de dépréciation lié à `httpx` peut s'afficher ; il n'a pas d'effet sur les résultats.
 
 ## Ouvrir le notebook
 Ouvrir `model_pipeline/notebook_pipeline.ipynb` dans VS Code, sélectionner le noyau Python de `model_pipeline/.venv`, puis exécuter les cellules : les versions installées s'affichent et la connexion à MongoDB est testée.

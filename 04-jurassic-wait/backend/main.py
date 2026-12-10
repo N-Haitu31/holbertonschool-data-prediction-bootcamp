@@ -1,13 +1,21 @@
 import logging
 import math
+import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
 import joblib
 import pandas as pd
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
+
+# Charge ../.env s'il existe (usage local) ; sans effet si la variable est déjà définie (Docker)
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 # Chemin calculé depuis ce fichier : il ne dépend pas du dossier de lancement
 MODEL_PATH = Path(__file__).parent / "assets" / "jurassic_model.joblib"
@@ -15,6 +23,9 @@ MODEL_PATH = Path(__file__).parent / "assets" / "jurassic_model.joblib"
 ATTRACTIONS = ["t_rex_escape", "raptor_river", "jurassic_safari"]
 # Clés que doit contenir le fichier Joblib (ensemble pour comparer facilement)
 CLES_ARTEFACT = {"pipeline", "feature_columns", "model_name", "model_version"}
+# Base et collection du journal, distincte de historical_waits
+NOM_BASE = os.getenv("MONGO_DB", "jurassic_park")
+NOM_COLLECTION_LOGS = "prediction_logs"
 
 # Les erreurs détaillées vont dans les logs, jamais dans la réponse au client
 logger = logging.getLogger("jurassic_wait")
@@ -23,25 +34,42 @@ logger = logging.getLogger("jurassic_wait")
 # Lifespan : le code avant yield s'exécute au démarrage, celui après à l'arrêt
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # app.state est partagé par toutes les routes ; None = modèle pas (encore) chargé
+    # app.state est partagé par toutes les routes ; None = pas (encore) disponible
     app.state.artefact = None
-    # Tout le chargement est protégé : une erreur ne doit pas empêcher le démarrage
+    app.state.logs_collection = None
+    client_mongo = None
+
+    # Chargement du modèle : une erreur ne doit pas empêcher le démarrage
     try:
-        # Chargé une seule fois, puis réutilisé à chaque requête (aucun .fit ici)
         artefact = joblib.load(MODEL_PATH)
-        # Refuse un fichier incomplet
         if not CLES_ARTEFACT.issubset(artefact):
             raise ValueError("Artefact incomplet")
         app.state.artefact = artefact
         logger.info("Modèle chargé : %s %s", artefact["model_name"], artefact["model_version"])
-    # Si le chargement échoue, l'API démarre quand même mais reste indisponible (503)
     except Exception:
         logger.exception("Impossible de charger le modèle")
+
+    # Connexion MongoDB : l'URI vient de l'environnement, jamais du code.
+    # MongoClient ne se connecte qu'à la première opération ; le délai court permet un 503 rapide.
+    try:
+        mongo_uri = os.getenv("MONGO_URI")
+        if not mongo_uri:
+            raise ValueError("MONGO_URI n'est pas définie")
+        client_mongo = MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
+        app.state.logs_collection = client_mongo[NOM_BASE][NOM_COLLECTION_LOGS]
+    except Exception:
+        logger.exception("Configuration MongoDB invalide : la journalisation sera indisponible")
+
     # L'application tourne à partir d'ici
     yield
 
+    # À l'arrêt : on ferme proprement les connexions
+    if client_mongo is not None:
+        client_mongo.close()
+
 
 # Titre et description apparaissent dans la documentation /docs
+# lifespan branche la fonction de démarrage qui charge le modèle une seule fois.
 app = FastAPI(
     title="Jurassic Wait API",
     description="Estimation du temps d'attente des trois attractions du parc.",
@@ -97,6 +125,24 @@ def artefact_disponible(request: Request) -> dict:
     return artefact
 
 
+def journaliser(request: Request, document: dict) -> None:
+    # Écrit un document dans prediction_logs ; en cas d'échec, 503 (pas de faux succès)
+    message_client = (
+        "Journalisation indisponible : la prédiction n'a pas pu être enregistrée, "
+        "veuillez réessayer plus tard"
+    )
+    collection = request.app.state.logs_collection
+    if collection is None:
+        logger.error("Journalisation impossible : collection MongoDB non configurée")
+        raise HTTPException(status_code=503, detail=message_client)
+    try:
+        collection.insert_one(document)
+    except PyMongoError:
+        # Détail technique dans les logs serveur uniquement ; le client reçoit un message générique
+        logger.exception("Échec de l'écriture dans %s", NOM_COLLECTION_LOGS)
+        raise HTTPException(status_code=503, detail=message_client)
+
+
 # response_model : FastAPI vérifie la forme de la réponse et la documente
 @app.get("/health", response_model=HealthResponse)
 def health(request: Request):
@@ -135,8 +181,18 @@ def predict(conditions: PredictionRequest, request: Request):
         # max(..., 0.0) : jamais de durée négative
         predictions.append({"attraction_id": attraction, "predicted_wait_time": max(valeur, 0.0)})
 
-    return {
+    reponse = {
         "predictions": predictions,
         "model_name": artefact["model_name"],
         "model_version": artefact["model_version"],
     }
+
+    # Un document par requête réussie : conditions reçues, mêmes estimations que la réponse HTTP,
+    # modèle et date UTC (datetime avec fuseau => type Date BSON). Aucune donnée sur le visiteur.
+    journaliser(request, {
+        "input": conditions.model_dump(),
+        **reponse,
+        "timestamp_utc": datetime.now(timezone.utc),
+    })
+
+    return reponse

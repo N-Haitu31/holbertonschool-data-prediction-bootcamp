@@ -7,3 +7,5 @@ pandas>=2.2,<3
 numpy>=1.26
 pytest>=8,<9
 httpx>=0.27,<1
+pymongo>=4.6,<5
+python-dotenv>=1.0,<2
