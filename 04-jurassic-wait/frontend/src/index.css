@@ -1,1 +1,6 @@
 @import "tailwindcss";
+
+/* Police des titres, utilisable avec la classe font-display */
+@theme {
+  --font-display: "Luckiest Guy", "Trebuchet MS", cursive;
+}
